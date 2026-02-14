@@ -1,0 +1,122 @@
+extends Node2D
+
+# ---------------- GRID SETTINGS ----------------
+@export var cell_size: int = 20
+@export var grid_width: int = 30
+@export var grid_height: int = 30
+@export var move_delay: float = 0.2
+
+# UI occupies top rows
+@export var top_ui_offset_cells: int = 2
+
+# ---------------- NODES ----------------
+@onready var score_label: Label = $TopContainer/ScoreLabel
+@onready var food_sprite: Sprite2D = $Food
+
+# ---------------- GAME STATE ----------------
+var direction: Vector2 = Vector2.RIGHT
+var snake: Array[Vector2] = []
+var food_position: Vector2
+var score: int = 0
+var can_change_direction := true
+
+func _ready():
+	randomize()
+
+	# SCALE FOOD TO EXACTLY ONE GRID CELL (ONCE)
+	if food_sprite.texture:
+		var tex_size := food_sprite.texture.get_size()
+		food_sprite.scale = Vector2(
+			cell_size / tex_size.x,
+			cell_size / tex_size.y
+		)
+
+	# Start snake BELOW UI
+	snake = [
+		Vector2(15, top_ui_offset_cells + 5),
+		Vector2(14, top_ui_offset_cells + 5),
+		Vector2(13, top_ui_offset_cells + 5)
+	]
+
+	spawn_food()
+	update_score()
+	move_snake()
+
+func _input(event):
+	if not can_change_direction:
+		return
+
+	if event.is_action_pressed("ui_up") and direction != Vector2.DOWN:
+		direction = Vector2.UP
+	elif event.is_action_pressed("ui_down") and direction != Vector2.UP:
+		direction = Vector2.DOWN
+	elif event.is_action_pressed("ui_left") and direction != Vector2.RIGHT:
+		direction = Vector2.LEFT
+	elif event.is_action_pressed("ui_right") and direction != Vector2.LEFT:
+		direction = Vector2.RIGHT
+
+	can_change_direction = false
+
+func move_snake():
+	var new_head = snake[0] + direction
+
+	# -------- WALL COLLISION (UI AWARE) --------
+	if new_head.x < 0 \
+	or new_head.y < top_ui_offset_cells \
+	or new_head.x >= grid_width \
+	or new_head.y >= grid_height:
+		game_over()
+		return
+
+	# -------- SELF COLLISION --------
+	if new_head in snake:
+		game_over()
+		return
+
+	snake.insert(0, new_head)
+
+	# -------- FOOD COLLISION --------
+	if new_head == food_position:
+		score += 1
+		update_score()
+		spawn_food()
+	else:
+		snake.pop_back()
+
+	draw_snake()
+	can_change_direction = true
+
+	await get_tree().create_timer(move_delay).timeout
+	move_snake()
+
+func draw_snake():
+	for child in $Snake.get_children():
+		child.queue_free()
+
+	for segment in snake:
+		var block := ColorRect.new()
+		block.size = Vector2(cell_size, cell_size)
+		block.color = Color.DARK_GREEN
+		block.position = segment * cell_size
+		block.z_index = 1
+		$Snake.add_child(block)
+
+func spawn_food():
+	while true:
+		var pos = Vector2(
+			randi() % grid_width,
+			randi() % grid_height
+		)
+		if pos not in snake and pos.y >= top_ui_offset_cells:
+			food_position = pos
+			break
+
+	# GRID-ALIGNED PLACEMENT (CENTERED SPRITE)
+	food_sprite.position = food_position * cell_size + Vector2(cell_size / 2, cell_size / 2)
+
+func update_score():
+	score_label.text = "Score: " + str(score)
+
+func game_over():
+	Global.final_score = score
+	get_tree().change_scene_to_file("res://scenes/game_over.tscn")
